@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basketball Shot Lab</title>
+<style>
+  :root{--paper:#f3f6f8;--ink:#14213d;--line:#d5dde4;--ball:#e8772e;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
+  h1{font:600 clamp(28px,5vw,44px)/1.1 Georgia,"Iowan Old Style",serif;margin:0 0 6px}
+  .sub{margin:0 0 24px;color:#46546b;max-width:64ch}
+  .layout{display:grid;grid-template-columns:290px 1fr;gap:22px}
+  @media(max-width:800px){.layout{grid-template-columns:1fr}}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:6px;padding:16px}
+  label{display:flex;justify-content:space-between;font-size:14px;margin-top:12px}
+  label b{font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--ball)}
+  select{width:100%;padding:7px;border:1px solid var(--line);border-radius:4px;font:inherit;background:#fff}
+  button{font:inherit;padding:10px 12px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;margin-top:12px;width:100%}
+  button.secondary{background:#fff;color:var(--ink)}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+  canvas{width:100%;height:440px;display:block;border-radius:6px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin:10px 0}
+  .legend i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+  #score{font-weight:600;margin:6px 0 0}
+  #info{min-height:26px;font-size:17px;margin:4px 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+  th,td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  td.ok{color:#18794e;font-weight:600}
+  section.notes{margin-top:34px;max-width:72ch}
+  section.notes h2{font:600 24px Georgia,serif;margin:0 0 8px}
+  code{background:#e8eef3;padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Basketball Shot Lab</h1>
+  <p class="sub">Set up the player's shot: change the speed, angle and distance. Does the ball go in? The same shot is calculated with the analytic formula, Euler and RK4 so you can compare them.</p>
+
+  <div class="layout">
+    <div class="panel">
+      <label for="planet">Arena</label>
+      <select id="planet">
+        <option value="9.81">Earth (9.81 m/s²)</option>
+        <option value="1.62">Moon (1.62 m/s²)</option>
+        <option value="3.71">Mars (3.71 m/s²)</option>
+        <option value="24.79">Jupiter (24.79 m/s²)</option>
+      </select>
+      <label for="d">Distance to hoop <b id="do"></b></label>
+      <input id="d" type="range" min="2" max="9" step="0.1" value="4.6">
+      <label for="v0">Shot speed <b id="v0o"></b></label>
+      <input id="v0" type="range" min="5" max="12" step="0.1" value="7.6">
+      <label for="angle">Shot angle <b id="angleo"></b></label>
+      <input id="angle" type="range" min="20" max="85" step="0.1" value="55">
+      <label for="h0">Release height <b id="h0o"></b></label>
+      <input id="h0" type="range" min="1.8" max="2.6" step="0.05" value="2.2">
+      <label for="k">Air resistance <b id="ko"></b></label>
+      <input id="k" type="range" min="0" max="0.04" step="0.001" value="0">
+      <label for="dt">Time step (dt) <b id="dto"></b></label>
+      <input id="dt" type="range" min="0.01" max="0.2" step="0.01" value="0.05">
+      <label for="method">Method that moves the ball</label>
+      <select id="method"><option value="rk4">RK4</option><option value="euler">Euler</option></select>
+      <button id="shoot">Shoot</button>
+      <button id="auto" class="secondary">Find angle that hits the hoop</button>
+    </div>
+
+    <div>
+      <canvas id="court" aria-label="Basketball court with the path of the shot"></canvas>
+      <p id="info"></p>
+      <p id="score"></p>
+      <div class="legend">
+        <span><i style="border-color:#9aa7b8;border-top-style:dashed"></i>Analytic (no air resistance)</span>
+        <span><i style="border-color:#ff6b5e"></i>Euler</span>
+        <span><i style="border-color:#6fb1ff"></i>RK4</span>
+      </div>
+      <table>
+        <thead><tr><th>Method</th><th>x at rim height (m)</th><th>Result</th><th>Max. height (m)</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p><b>Physics:</b> The rim is 3.05 m high, the rim radius is 23 cm and the ball radius is 12 cm. The ball moves under gravity and, if you turn it on, air resistance proportional to the square of the speed: <code>a = −k·|v|·v − g</code>.</p>
+    <p><b>Math:</b> Without air resistance we solve <code>y(t) = h₀ + v₀ sinθ·t − ½gt²</code> for <code>y = 3.05</code>. The larger root is the descending branch: the moment the ball arrives at rim height, at <code>x = v₀ cosθ · t</code>. If the center of the ball passes inside the rim it counts as a basket (hitting the rim and backboard is ignored). A shot from 6.75 m or farther is worth 3 points, otherwise 2.</p>
+    <p><b>Algorithm:</b> Euler uses one slope per step, RK4 takes a weighted average of four slopes. Increase dt and watch Euler miss. The angle finder scans down from 89° and, when the ball's x position at rim height passes the hoop, narrows the interval with bisection. The calculation uses RK4.</p>
+  </section>
+</main>
+
+<script src="physics-core.js"></script>
+<script>
+// Fallback copy of physics-core.js: used only if the separate file could not be loaded
+// (for example when index.html is opened from inside a zip or as a lone attachment).
+if (typeof Physics === 'undefined') {
+// physics-core.js: projectile physics: analytic solution + Euler + RK4 + angle searches
+window.Physics = (() => {
+  const RAD = Math.PI / 180;
+
+  // State: [x, y, vx, vy]. Air resistance: a = -k * |v| * v (quadratic drag)
+  const deriv = (s, g, k) => {
+    const sp = Math.hypot(s[2], s[3]);
+    return [s[2], s[3], -k * sp * s[2], -g - k * sp * s[3]];
+  };
+  const add = (s, d, h) => s.map((v, i) => v + d[i] * h);
+
+  const stepEuler = (s, g, k, h) => add(s, deriv(s, g, k), h);
+  const stepRK4 = (s, g, k, h) => {
+    const k1 = deriv(s, g, k);
+    const k2 = deriv(add(s, k1, h / 2), g, k);
+    const k3 = deriv(add(s, k2, h / 2), g, k);
+    const k4 = deriv(add(s, k3, h), g, k);
+    return s.map((v, i) => v + (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  };
+
+  // Numerical simulation; finds the landing point by linear interpolation in the step that crosses the floor.
+  function simulate({ v0, angle, g, k = 0, h0 = 0, dt = 0.05, method = 'rk4' }) {
+    const a = angle * RAD;
+    let s = [0, h0, v0 * Math.cos(a), v0 * Math.sin(a)];
+    let t = 0, maxH = h0;
+    const pts = [{ x: 0, y: h0, t: 0 }];
+    const step = method === 'euler' ? stepEuler : stepRK4;
+    for (let i = 0; i < 200000; i++) {
+      const n = step(s, g, k, dt);
+      if (n[1] < 0) {
+        const f = s[1] / (s[1] - n[1]);
+        const x = s[0] + f * (n[0] - s[0]);
+        t += f * dt;
+        pts.push({ x, y: 0, t });
+        return { pts, range: x, maxH, time: t };
+      }
+      s = n; t += dt;
+      maxH = Math.max(maxH, s[1]);
+      pts.push({ x: s[0], y: s[1], t });
+    }
+    const last = pts[pts.length - 1];
+    return { pts, range: last.x, maxH, time: t };
+  }
+
+  // Closed-form solution without air resistance: y(t) = h0 + vy t - g t^2 / 2 = 0
+  function analytic({ v0, angle, g, h0 = 0 }, n = 150) {
+    const a = angle * RAD, vx = v0 * Math.cos(a), vy = v0 * Math.sin(a);
+    const time = (vy + Math.sqrt(vy * vy + 2 * g * h0)) / g;
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const t = (time * i) / n;
+      pts.push({ x: vx * t, y: Math.max(0, h0 + vy * t - 0.5 * g * t * t), t });
+    }
+    return { pts, range: vx * time, maxH: h0 + (vy > 0 ? (vy * vy) / (2 * g) : 0), time };
+  }
+
+  // Ternary search: range is assumed to have a single peak as a function of angle.
+  function optimalAngle(p) {
+    let lo = 1, hi = 89;
+    const range = (ang) => simulate({ ...p, angle: ang, method: 'rk4', dt: Math.min(p.dt, 0.02) }).range;
+    for (let i = 0; i < 40; i++) {
+      const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+      if (range(m1) < range(m2)) lo = m1; else hi = m2;
+    }
+    const angle = (lo + hi) / 2;
+    return { angle, range: range(angle) };
+  }
+
+
+  // Point where the ball crosses height H going downward (linear interpolation). null if it never does.
+  function crossing(res, H) {
+    const q = res.pts;
+    for (let i = 1; i < q.length; i++) {
+      if (q[i - 1].y >= H && q[i].y < H) {
+        const f = (q[i - 1].y - H) / (q[i - 1].y - q[i].y);
+        return { x: q[i - 1].x + f * (q[i].x - q[i - 1].x), t: q[i - 1].t + f * (q[i].t - q[i - 1].t) };
+      }
+    }
+    return null;
+  }
+
+  // Crossing of rim height without air resistance (closed form, larger root = descending branch).
+  function analyticRim({ v0, angle, g, h0 = 0 }, H) {
+    const a = angle * RAD, vx = v0 * Math.cos(a), vy = v0 * Math.sin(a);
+    const disc = vy * vy - 2 * g * (H - h0);
+    if (disc < 0) return null;
+    const t = (vy + Math.sqrt(disc)) / g;
+    return { x: vx * t, t };
+  }
+
+  // Finds the angle that brings the ball to height H (the rim) at distance D for the given speed.
+  // Scans down from 89° (high arc), then refines the sign change with bisection.
+  function findAngle(p, D, H) {
+    const xAt = (a) => {
+      const c = crossing(simulate({ ...p, angle: a, method: 'rk4', dt: 0.01 }), H);
+      return c ? c.x : -Infinity;
+    };
+    let prevA = 89, prev = xAt(89);
+    for (let a = 88.5; a >= 15; a -= 0.5) {
+      const x = xAt(a);
+      if (prev < D && x >= D) {
+        let lo = prevA, hi = a;
+        for (let i = 0; i < 40; i++) {
+          const mid = (lo + hi) / 2;
+          if (xAt(mid) < D) lo = mid; else hi = mid;
+        }
+        return (lo + hi) / 2;
+      }
+      prevA = a; prev = x;
+    }
+    return null;
+  }
+
+  return { simulate, analytic, optimalAngle, crossing, analyticRim, findAngle };
+})();
+if (typeof module !== 'undefined') module.exports = Physics;
+
+}
+</script>
+<script>
+if (typeof Physics === 'undefined') {
+  document.body.innerHTML = '<p style="font:18px system-ui;padding:24px;max-width:60ch">physics-core.js was not found. Keep index.html and physics-core.js in the same folder and open index.html again.</p>';
+  throw new Error('physics-core.js not found');
+}
+const $ = (id) => document.getElementById(id);
+const RIM_H = 3.05, RIM_R = 0.23, BOARD = 0.38, BALL_R = 0.12, THREE_PT = 6.75, BASELINE = 1.575, KEY_LEN = 5.8, FLOOR_PX = 58;
+const units = { d: ' m', v0: ' m/s', angle: '°', h0: ' m', k: '', dt: ' s' };
+const cv = $('court'), ctx = cv.getContext('2d');
+let anim = null, shots = 0, baskets = 0, points = 0;
+const CROWD = ['#8c4a4a', '#4a6b8c', '#8c7a4a', '#5b7d5b', '#7a5b8c', '#8c5b7a', '#4a8c86'];
+
+const read = () => ({ v0: +$('v0').value, angle: +$('angle').value, h0: +$('h0').value, d: +$('d').value,
+  k: +$('k').value, dt: +$('dt').value, g: +$('planet').value, method: $('method').value });
+
+function judge(c, d) {
+  if (!c) return { ok: false, x: null, txt: 'Did not reach rim height' };
+  const dx = c.x - d;
+  if (Math.abs(dx) < RIM_R) return { ok: true, x: c.x, txt: 'Basket! (' + Math.abs(dx * 100).toFixed(0) + ' cm from center)' };
+  return { ok: false, x: c.x, txt: Math.abs(dx * 100).toFixed(0) + ' cm ' + (dx < 0 ? 'short' : 'long') };
+}
+
+function compute() {
+  const p = read();
+  const an = Physics.analytic(p), eu = Physics.simulate({ ...p, method: 'euler' }), rk = Physics.simulate({ ...p, method: 'rk4' });
+  return { p, an, eu, rk,
+    s: { an: judge(Physics.analyticRim(p, RIM_H), p.d), eu: judge(Physics.crossing(eu, RIM_H), p.d), rk: judge(Physics.crossing(rk, RIM_H), p.d) } };
+}
+
+function drawScene(r, tBall) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight, d = r.p.d;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const xmin = -1.2, xmax = d + 2.0, ymax = Math.max(4.5, Math.min(12, Math.max(r.rk.maxH, r.eu.maxH)) + 0.5);
+  const sc = Math.min(W / (xmax - xmin), (H - FLOOR_PX - 8) / ymax);
+  const ox = (W - sc * (xmax - xmin)) / 2 - xmin * sc;
+  const X = (x) => ox + x * sc, Y = (y) => H - FLOOR_PX - y * sc;
+  const floorTop = Y(0);
+
+  // Back wall and bleachers
+  const wall = ctx.createLinearGradient(0, 0, 0, floorTop);
+  wall.addColorStop(0, '#0a1322'); wall.addColorStop(1, '#1c2b45');
+  ctx.fillStyle = wall; ctx.fillRect(0, 0, W, floorTop);
+  for (let row = 0; row < 5; row++) {
+    const top = Y(0.3 + 0.55 * (row + 1)), h = 0.55 * sc;
+    ctx.fillStyle = row % 2 ? '#14213a' : '#182741'; ctx.fillRect(0, top, W, h);
+    const step = 0.34 * sc, rad = Math.max(0.1 * sc, 3);
+    ctx.globalAlpha = 0.55;
+    for (let x = (row % 2) * step / 2, i = 0; x < W; x += step, i++) {
+      ctx.fillStyle = CROWD[(i * 7 + row * 3) % CROWD.length];
+      ctx.beginPath(); ctx.arc(x, top + h * 0.42, rad, 0, 7); ctx.fill();
+      ctx.fillRect(x - rad * 1.1, top + h * 0.42 + rad, rad * 2.2, h * 0.3);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Wall banner strip
+  ctx.fillStyle = '#e8772e'; ctx.fillRect(0, Y(3.55), W, 4);
+
+  // Scoreboard
+  const bw = 170, bh = 46, bx = W / 2 - bw / 2;
+  ctx.fillStyle = '#05080f'; ctx.fillRect(bx, 8, bw, bh); ctx.strokeStyle = '#3a4a66'; ctx.lineWidth = 2; ctx.strokeRect(bx, 8, bw, bh);
+  ctx.fillStyle = '#7b8aa3'; ctx.font = '11px system-ui'; ctx.fillText('POINTS', bx + 18, 24); ctx.fillText('SHOTS', bx + 108, 24);
+  ctx.fillStyle = '#ffb000'; ctx.font = '700 24px ui-monospace,Menlo,Consolas,monospace';
+  ctx.fillText(String(points).padStart(2, '0'), bx + 18, 48); ctx.fillText(String(shots).padStart(2, '0'), bx + 108, 48);
+
+  // Hardwood floor
+  const wood = ctx.createLinearGradient(0, floorTop, 0, H);
+  wood.addColorStop(0, '#c98b4b'); wood.addColorStop(1, '#a86f38');
+  ctx.fillStyle = wood; ctx.fillRect(0, floorTop, W, H - floorTop);
+  ctx.strokeStyle = '#00000022'; ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { const yy = floorTop + (i / 4) * (H - floorTop); ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
+  for (let i = 0; i < 4; i++) for (let x = (i * 37) % 90; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, floorTop + (i / 4) * (H - floorTop)); ctx.lineTo(x, floorTop + ((i + 1) / 4) * (H - floorTop)); ctx.stroke(); }
+
+  // Out of bounds behind the baseline
+  const baseX = X(d + BASELINE);
+  ctx.fillStyle = '#00000040'; ctx.fillRect(baseX, floorTop, W - baseX, H - floorTop);
+  // Painted key, free-throw line and circle
+  const keyX1 = X(d + BASELINE - KEY_LEN), y1 = floorTop + 8, y2 = H - 10;
+  ctx.fillStyle = '#a8321fcc'; ctx.fillRect(keyX1, y1, baseX - keyX1, y2 - y1);
+  ctx.strokeStyle = '#ffffffdd'; ctx.lineWidth = 2;
+  ctx.strokeRect(keyX1, y1, baseX - keyX1, y2 - y1);
+  ctx.beginPath(); ctx.ellipse(keyX1, (y1 + y2) / 2, 1.8 * sc, (y2 - y1) / 2, 0, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  // Baseline and three-point line
+  ctx.beginPath(); ctx.moveTo(baseX, floorTop); ctx.lineTo(baseX, H); ctx.stroke();
+  const tx = X(d - THREE_PT);
+  if (tx > 0) {
+    ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(tx, floorTop); ctx.lineTo(tx, H); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff8ee'; ctx.font = '11px system-ui'; ctx.fillText('3-pt line', tx + 4, H - 14);
+  }
+  ctx.fillStyle = '#fff8ee'; ctx.font = '12px system-ui';
+  for (let m = 0; m <= Math.floor(d + 1.5); m++) ctx.fillText(m + ' m', X(m) - 9, floorTop + 15);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, floorTop - 1, W, 2);
+
+  // Pole and backboard
+  ctx.strokeStyle = '#6b7788'; ctx.lineWidth = 4; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(X(d + 0.95), floorTop); ctx.lineTo(X(d + 0.95), Y(3.3)); ctx.lineTo(X(d + BOARD), Y(3.3)); ctx.stroke();
+  ctx.fillStyle = '#e9f0f7'; ctx.fillRect(X(d + BOARD) - 3, Y(3.95), 6, 1.05 * sc);
+
+  // Trajectories
+  const path = (o, color, dashed, width) => {
+    ctx.beginPath(); ctx.setLineDash(dashed ? [7, 5] : []); ctx.strokeStyle = color; ctx.lineWidth = width;
+    o.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.x), Y(q.y)) : ctx.moveTo(X(q.x), Y(q.y)))); ctx.stroke(); ctx.setLineDash([]);
+  };
+  path(r.an, '#9aa7b8', true, 2); path(r.eu, '#ff6b5e', false, r.p.method === 'euler' ? 3 : 1.5); path(r.rk, '#6fb1ff', false, r.p.method === 'rk4' ? 3 : 1.5);
+
+  // Player (hand at release height, x = 0)
+  ctx.strokeStyle = '#dfe7f1'; ctx.fillStyle = '#dfe7f1'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(X(-0.28), Y(0)); ctx.lineTo(X(-0.2), Y(0.95)); ctx.lineTo(X(-0.2), Y(1.55));
+  ctx.moveTo(X(-0.1), Y(0)); ctx.lineTo(X(-0.2), Y(0.95));
+  ctx.moveTo(X(-0.2), Y(1.4)); ctx.lineTo(X(-0.02), Y(r.p.h0 - 0.1)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(X(-0.2), Y(1.75), 0.12 * sc, 0, 7); ctx.fill(); ctx.lineCap = 'butt';
+
+  // Ball
+  const sel = r.p.method === 'euler' ? r.eu : r.rk;
+  let bxm = 0, bym = r.p.h0;
+  if (tBall != null) {
+    const q = sel.pts; let i = 0; while (i < q.length - 2 && q[i + 1].t < tBall) i++;
+    const f = Math.min(1, Math.max(0, (tBall - q[i].t) / (q[i + 1].t - q[i].t || 1)));
+    bxm = q[i].x + f * (q[i + 1].x - q[i].x); bym = q[i].y + f * (q[i + 1].y - q[i].y);
+  }
+  const br = Math.max(BALL_R * sc, 7);
+  ctx.fillStyle = '#e8772e'; ctx.strokeStyle = '#6b2f0d'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(X(bxm), Y(bym), br, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(bxm) - br, Y(bym)); ctx.lineTo(X(bxm) + br, Y(bym)); ctx.moveTo(X(bxm), Y(bym) - br); ctx.lineTo(X(bxm), Y(bym) + br); ctx.stroke();
+
+  // Net and rim (drawn in front of the ball)
+  ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 6; i++) { const t = i / 6; ctx.beginPath(); ctx.moveTo(X(d - RIM_R + t * 2 * RIM_R), Y(RIM_H)); ctx.lineTo(X(d - RIM_R * 0.55 + t * 1.1 * RIM_R), Y(RIM_H - 0.4)); ctx.stroke(); }
+  ctx.strokeStyle = '#ff5a36'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(X(d - RIM_R), Y(RIM_H)); ctx.lineTo(X(d + BOARD), Y(RIM_H)); ctx.stroke();
+}
+
+function fillTable(r) {
+  const row = (name, o, s) => `<tr><td>${name}</td><td>${s.x == null ? '—' : s.x.toFixed(2)}</td><td class="${s.ok ? 'ok' : ''}">${s.txt}</td><td>${o.maxH.toFixed(2)}</td></tr>`;
+  $('results').innerHTML = row('Analytic (no air resistance)', r.an, r.s.an) + row('Euler', r.eu, r.s.eu) + row('RK4', r.rk, r.s.rk);
+}
+
+function showScore() { $('score').textContent = 'Shots ' + shots + ', baskets ' + baskets + ', points ' + points; }
+
+function update() {
+  cancelAnimationFrame(anim);
+  for (const id of ['d', 'v0', 'angle', 'h0', 'k', 'dt']) $(id + 'o').textContent = $(id).value + units[id];
+  const r = compute(); fillTable(r); drawScene(r); $('info').textContent = '';
+}
+
+function shoot() {
+  const r = compute(), sel = r.p.method === 'euler' ? r.eu : r.rk, res = r.p.method === 'euler' ? r.s.eu : r.s.rk;
+  const duration = Math.min(4500, sel.time * 1300), t0 = performance.now();
+  $('info').textContent = '';
+  const frame = (now) => {
+    const f = Math.min(1, (now - t0) / duration); drawScene(r, f * sel.time);
+    if (f < 1) { anim = requestAnimationFrame(frame); return; }
+    shots++; if (res.ok) { baskets++; points += r.p.d >= THREE_PT ? 3 : 2; }
+    drawScene(r, sel.time);
+    $('info').textContent = (res.ok ? '🏀 ' : '') + res.txt; showScore();
+  };
+  cancelAnimationFrame(anim); anim = requestAnimationFrame(frame);
+}
+
+document.querySelectorAll('input,select').forEach((e) => e.addEventListener('input', update));
+$('shoot').addEventListener('click', shoot);
+$('auto').addEventListener('click', () => {
+  const p = read(), a = Physics.findAngle(p, p.d, RIM_H);
+  if (a == null) { $('info').textContent = 'No angle reaches the hoop at this speed and distance. Try a higher speed.'; return; }
+  $('angle').value = a.toFixed(1); update();
+  $('info').textContent = 'Angle that hits the hoop ≈ ' + a.toFixed(1) + '°. Press Shoot to try it.';
+});
+window.addEventListener('resize', update);
+update(); showScore();
+</script>
+</body>
+</html>
