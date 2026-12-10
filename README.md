@@ -2,7 +2,7 @@
 
 An interactive web simulation that combines physics, algorithms and mathematics.
 
-**Live app:** https://howeworkforsenel.netlify.app
+**Live app:** https://bugraselcuk.github.io/homework-bugra/
 
 ## What does it do?
 It simulates a basketball player shooting at the hoop on a drawn court (hardwood floor, painted key, free-throw circle, three-point line, bleachers and a scoreboard). You change the speed, angle, distance, release height and air resistance and see whether the ball goes in. The same shot is calculated with three methods and compared:
